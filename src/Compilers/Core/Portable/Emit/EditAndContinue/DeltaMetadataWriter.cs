@@ -406,6 +406,9 @@ namespace Microsoft.CodeAnalysis.Emit
         protected override IReadOnlyList<IGenericParameter> GetGenericParameters()
             => _genericParameters.GetRows();
 
+        protected override int GetPreviousGenerationRowCount(TableIndex table)
+            => _previousGeneration.TableSizes[(int)table];
+
         // Fields are associated with the type through the EncLog table.
         protected override FieldDefinitionHandle GetFirstFieldDefinitionHandle(INamedTypeDefinition typeDef)
             => default;

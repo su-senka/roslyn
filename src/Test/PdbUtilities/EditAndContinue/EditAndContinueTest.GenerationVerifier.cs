@@ -199,6 +199,19 @@ namespace Microsoft.CodeAnalysis.EditAndContinue.UnitTests
                                 : $"[{Visualizer.GetQualifiedName(row.ConstructorToken)}] {InspectCustomAttributeTarget(row.ParentToken)}"));
                 });
 
+            /// <summary>
+            /// Verifies the GenericParamConstraint rows of the generation as "{generic parameter} : {constraint type}".
+            /// </summary>
+            internal void VerifyGenericParamConstraints(params string[] expected)
+                => Verify(() =>
+                {
+                    AssertEx.SequenceEqual(
+                        expected,
+                        MetadataReader.GetGenericParameterConstraints()
+                            .Select(MetadataReader.GetGenericParameterConstraint)
+                            .Select(c => $"{Visualizer.GetQualifiedName(c.Parameter)} : {Visualizer.GetQualifiedName(c.Type)}"));
+                });
+
             private string InspectCustomAttributeTarget(EntityHandle handle)
                 => handle.Kind switch
                 {

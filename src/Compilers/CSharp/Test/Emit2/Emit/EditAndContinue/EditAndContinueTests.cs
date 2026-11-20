@@ -8423,6 +8423,126 @@ interface I
         }
 
         [Fact]
+        [WorkItem("https://github.com/dotnet/roslyn/issues/73448")]
+        public void AddGenericTypesAndMethods_ConstraintsAndAttributes()
+        {
+            var common = """
+                using System;
+                interface I { }
+                interface J { }
+                class A : Attribute { }
+                class B : Attribute { }
+                class C<[B] T> { }
+                """;
+
+            using var _ = new EditAndContinueTest()
+                .AddBaseline(
+                    source: common,
+                    validator: g =>
+                    {
+                        g.VerifyCustomAttributes(
+                        [
+                            new CustomAttributeRow(Handle(1, TableIndex.Assembly), Handle(1, TableIndex.MemberRef)),
+                            new CustomAttributeRow(Handle(1, TableIndex.Assembly), Handle(2, TableIndex.MemberRef)),
+                            new CustomAttributeRow(Handle(1, TableIndex.Assembly), Handle(3, TableIndex.MemberRef)),
+                            new CustomAttributeRow(Handle(1, TableIndex.GenericParam), Handle(2, TableIndex.MethodDef)), // [B] T
+                        ]);
+                    })
+                .AddGeneration(
+                    source: common + """
+                        class D<[A] U, V> where U : I where V : J, I { }
+                        class E
+                        {
+                            void M<[A] W>() where W : J { }
+                        }
+                        """,
+                    edits:
+                    [
+                        Edit(SemanticEditKind.Insert, symbolProvider: c => c.GetMember("D")),
+                        Edit(SemanticEditKind.Insert, symbolProvider: c => c.GetMember("E")),
+                    ],
+                    validator: g =>
+                    {
+                        g.VerifyCustomAttributes(
+                        [
+                            new CustomAttributeRow(Handle(2, TableIndex.GenericParam), Handle(1, TableIndex.MethodDef)), // [A] W
+                            new CustomAttributeRow(Handle(3, TableIndex.GenericParam), Handle(1, TableIndex.MethodDef)), // [A] U
+                        ]);
+                        g.VerifyGenericParamConstraints("W : J", "U : I", "V : J", "V : I");
+                    })
+                .AddGeneration(
+                    source: common + """
+                        class D<[A] U, V> where U : I where V : J, I { }
+                        class E
+                        {
+                            void M<[A] W>() where W : J { }
+                        }
+                        class F<[A] X> where X : I { }
+                        """,
+                    edits:
+                    [
+                        Edit(SemanticEditKind.Insert, symbolProvider: c => c.GetMember("F")),
+                    ],
+                    validator: g =>
+                    {
+                        g.VerifyCustomAttributes(
+                        [
+                            new CustomAttributeRow(Handle(5, TableIndex.GenericParam), Handle(1, TableIndex.MethodDef)), // [A] X
+                        ]);
+                        g.VerifyGenericParamConstraints("X : I");
+                    })
+                .Verify();
+        }
+
+        [Fact]
+        [WorkItem("https://github.com/dotnet/roslyn/issues/73448")]
+        public void AddType_InterfaceImplementationAttributes()
+        {
+            var common = """
+                using System;
+                class C : IComparable<(int a, int b)>
+                {
+                    public int CompareTo((int a, int b) other) => 0;
+                }
+                """;
+
+            using var _ = new EditAndContinueTest()
+                .AddBaseline(
+                    source: common,
+                    validator: g =>
+                    {
+                        g.VerifyCustomAttributes(
+                        [
+                            new CustomAttributeRow(Handle(1, TableIndex.Param), Handle(4, TableIndex.MemberRef)), // [TupleElementNames] other
+                            new CustomAttributeRow(Handle(1, TableIndex.InterfaceImpl), Handle(4, TableIndex.MemberRef)), // [TupleElementNames] C : IComparable<(int a, int b)>
+                            new CustomAttributeRow(Handle(1, TableIndex.Assembly), Handle(1, TableIndex.MemberRef)),
+                            new CustomAttributeRow(Handle(1, TableIndex.Assembly), Handle(2, TableIndex.MemberRef)),
+                            new CustomAttributeRow(Handle(1, TableIndex.Assembly), Handle(3, TableIndex.MemberRef)),
+                        ]);
+                    })
+                .AddGeneration(
+                    source: common + """
+                        class D : IComparable<(int x, int y)>
+                        {
+                            public int CompareTo((int x, int y) other) => 0;
+                        }
+                        """,
+                    edits:
+                    [
+                        Edit(SemanticEditKind.Insert, symbolProvider: c => c.GetMember("D")),
+                    ],
+                    validator: g =>
+                    {
+                        g.VerifyCustomAttributes(
+                        [
+                            new CustomAttributeRow(Handle(2, TableIndex.Param), Handle(6, TableIndex.MemberRef)), // [TupleElementNames] other
+                            new CustomAttributeRow(Handle(2, TableIndex.InterfaceImpl), Handle(6, TableIndex.MemberRef)), // [TupleElementNames] D : IComparable<(int x, int y)>
+                        ]);
+                    })
+                .Verify();
+        }
+
+        [Fact]
         public void AddAttributeReferences()
         {
             var source0 =
@@ -8521,7 +8641,6 @@ delegate void D();
                 Row(8, TableIndex.Param, EditAndContinueOperation.Default),
                 Row(15, TableIndex.MethodDef, EditAndContinueOperation.AddParameter),
                 Row(9, TableIndex.Param, EditAndContinueOperation.Default),
-                Row(7, TableIndex.CustomAttribute, EditAndContinueOperation.Default),
                 Row(13, TableIndex.CustomAttribute, EditAndContinueOperation.Default),
                 Row(14, TableIndex.CustomAttribute, EditAndContinueOperation.Default),
                 Row(15, TableIndex.CustomAttribute, EditAndContinueOperation.Default),
@@ -8530,6 +8649,7 @@ delegate void D();
                 Row(18, TableIndex.CustomAttribute, EditAndContinueOperation.Default),
                 Row(19, TableIndex.CustomAttribute, EditAndContinueOperation.Default),
                 Row(20, TableIndex.CustomAttribute, EditAndContinueOperation.Default),
+                Row(21, TableIndex.CustomAttribute, EditAndContinueOperation.Default),
                 Row(4, TableIndex.MethodSemantics, EditAndContinueOperation.Default),
                 Row(5, TableIndex.MethodSemantics, EditAndContinueOperation.Default),
                 Row(6, TableIndex.MethodSemantics, EditAndContinueOperation.Default),
@@ -8544,7 +8664,6 @@ delegate void D();
                 Handle(15, TableIndex.MethodDef),
                 Handle(8, TableIndex.Param),
                 Handle(9, TableIndex.Param),
-                Handle(7, TableIndex.CustomAttribute),
                 Handle(13, TableIndex.CustomAttribute),
                 Handle(14, TableIndex.CustomAttribute),
                 Handle(15, TableIndex.CustomAttribute),
@@ -8553,6 +8672,7 @@ delegate void D();
                 Handle(18, TableIndex.CustomAttribute),
                 Handle(19, TableIndex.CustomAttribute),
                 Handle(20, TableIndex.CustomAttribute),
+                Handle(21, TableIndex.CustomAttribute),
                 Handle(3, TableIndex.StandAloneSig),
                 Handle(4, TableIndex.StandAloneSig),
                 Handle(2, TableIndex.Event),
@@ -8563,9 +8683,9 @@ delegate void D();
                 Handle(2, TableIndex.GenericParam));
 
             CheckAttributes(reader1,
-                new CustomAttributeRow(Handle(1, TableIndex.GenericParam), Handle(1, TableIndex.MethodDef)),
                 new CustomAttributeRow(Handle(2, TableIndex.Property), Handle(2, TableIndex.MethodDef)),
                 new CustomAttributeRow(Handle(2, TableIndex.Event), Handle(1, TableIndex.MethodDef)),
+                new CustomAttributeRow(Handle(2, TableIndex.GenericParam), Handle(1, TableIndex.MethodDef)),
                 new CustomAttributeRow(Handle(3, TableIndex.Field), Handle(1, TableIndex.MethodDef)),
                 new CustomAttributeRow(Handle(4, TableIndex.Field), Handle(11, TableIndex.MemberRef)),
                 new CustomAttributeRow(Handle(4, TableIndex.Field), Handle(12, TableIndex.MemberRef)),
@@ -19469,9 +19589,9 @@ class C
                         ]);
 
                         g.VerifyCustomAttributes(
-                            "[A..ctor] T",
                             "[System.Runtime.CompilerServices.RequiresLocationAttribute..ctor] b",
                             "[System.Runtime.CompilerServices.IsReadOnlyAttribute..ctor] <nil>",
+                            "[A..ctor] S",
                             "[A..ctor] a",
                             "[System.Runtime.CompilerServices.RequiresLocationAttribute..ctor] b",
                             "[System.Runtime.CompilerServices.CompilerGeneratedAttribute..ctor] C`1.<F>g__L|0_0",

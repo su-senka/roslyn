@@ -261,6 +261,14 @@ namespace Microsoft.Cci
         protected abstract IReadOnlyList<IGenericParameter> GetGenericParameters();
 
         /// <summary>
+        /// The number of rows the previous generations have in a table that a delta only appends to, such as GenericParam,
+        /// GenericParamConstraint and InterfaceImpl. The rows added to <see cref="metadata"/> are numbered from 1, so references
+        /// to them need this offset. Zero for full metadata.
+        /// </summary>
+        protected virtual int GetPreviousGenerationRowCount(TableIndex table)
+            => 0;
+
+        /// <summary>
         /// The handle of the first field of the type.
         /// </summary>
         protected abstract FieldDefinitionHandle GetFirstFieldDefinitionHandle(INamedTypeDefinition typeDef);
@@ -2109,7 +2117,7 @@ namespace Microsoft.Cci
         private void AddCustomAttributesToTable<T>(IEnumerable<T> parentList, TableIndex tableIndex)
             where T : IDefinition
         {
-            int parentRowId = 1;
+            int parentRowId = GetPreviousGenerationRowCount(tableIndex) + 1;
             foreach (var parent in parentList)
             {
                 if (parent.IsEncDeleted)
@@ -2468,17 +2476,21 @@ namespace Microsoft.Cci
                 // CONSIDER: The CLI spec doesn't mention a restriction on the Name column of the GenericParam table,
                 // but they go in the same string heap as all the other declaration names, so it stands to reason that
                 // they should be restricted in the same way.
-                var genericParameterHandle = metadata.AddGenericParameter(
-                    parent: GetDeclaringTypeOrMethodHandle(genericParameter),
-                    attributes: GetGenericParameterAttributes(genericParameter),
-                    name: GetStringHandleForNameAndCheckLength(genericParameter.Name, genericParameter),
-                    index: genericParameter.Index);
+                var genericParameterHandle = MetadataTokens.GenericParameterHandle(
+                    GetPreviousGenerationRowCount(TableIndex.GenericParam) +
+                    MetadataTokens.GetRowNumber(metadata.AddGenericParameter(
+                        parent: GetDeclaringTypeOrMethodHandle(genericParameter),
+                        attributes: GetGenericParameterAttributes(genericParameter),
+                        name: GetStringHandleForNameAndCheckLength(genericParameter.Name, genericParameter),
+                        index: genericParameter.Index)));
 
                 foreach (var refWithAttributes in genericParameter.GetConstraints(Context))
                 {
-                    var genericConstraintHandle = metadata.AddGenericParameterConstraint(
-                        genericParameter: genericParameterHandle,
-                        constraint: GetTypeHandle(refWithAttributes.TypeRef));
+                    var genericConstraintHandle = MetadataTokens.GenericParameterConstraintHandle(
+                        GetPreviousGenerationRowCount(TableIndex.GenericParamConstraint) +
+                        MetadataTokens.GetRowNumber(metadata.AddGenericParameterConstraint(
+                            genericParameter: genericParameterHandle,
+                            constraint: GetTypeHandle(refWithAttributes.TypeRef))));
                     AddCustomAttributesToTable(genericConstraintHandle, refWithAttributes.Attributes);
                 }
             }
@@ -2515,9 +2527,11 @@ namespace Microsoft.Cci
                 var typeDefHandle = GetTypeDefinitionHandle(typeDef);
                 foreach (var interfaceImpl in typeDef.Interfaces(Context))
                 {
-                    var handle = metadata.AddInterfaceImplementation(
-                        type: typeDefHandle,
-                        implementedInterface: GetTypeHandle(interfaceImpl.TypeRef));
+                    var handle = MetadataTokens.InterfaceImplementationHandle(
+                        GetPreviousGenerationRowCount(TableIndex.InterfaceImpl) +
+                        MetadataTokens.GetRowNumber(metadata.AddInterfaceImplementation(
+                            type: typeDefHandle,
+                            implementedInterface: GetTypeHandle(interfaceImpl.TypeRef))));
                     AddCustomAttributesToTable(handle, interfaceImpl.Attributes);
                 }
             }
