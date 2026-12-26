@@ -8496,6 +8496,45 @@ interface I
 
         [Fact]
         [WorkItem("https://github.com/dotnet/roslyn/issues/73448")]
+        public void AddMethod_ConstraintDoesNotMoveToExistingTypeParameter()
+        {
+            var common = """
+                class Animal { }
+                static class Library
+                {
+                    public static T Pass<T>(T animal) => animal;
+                }
+                """;
+
+            using var _ = new EditAndContinueTest()
+                .AddBaseline(
+                    source: common + """
+                        static class C { }
+                        """,
+                    validator: g =>
+                    {
+                        g.VerifyGenericParamConstraints();
+                    })
+                .AddGeneration(
+                    source: common + """
+                        static class C
+                        {
+                            static U Added<U>(U animal) where U : Animal => Library.Pass(animal);
+                        }
+                        """,
+                    edits:
+                    [
+                        Edit(SemanticEditKind.Insert, symbolProvider: c => c.GetMember("C.Added")),
+                    ],
+                    validator: g =>
+                    {
+                        g.VerifyGenericParamConstraints("U : Animal");
+                    })
+                .Verify();
+        }
+
+        [Fact]
+        [WorkItem("https://github.com/dotnet/roslyn/issues/73448")]
         public void AddType_InterfaceImplementationAttributes()
         {
             var common = """
